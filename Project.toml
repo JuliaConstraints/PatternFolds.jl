@@ -1,7 +1,7 @@
 name = "PatternFolds"
 uuid = "c18a7f1d-76ad-4ce4-950d-5419b888513b"
 authors = ["Jean-Francois Baffier"]
-version = "0.2.6"
+version = "1.0.0"
 
 [deps]
 Intervals = "d8418881-c3e1-53bb-8760-2df7ec849ed5"
@@ -10,11 +10,16 @@ Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 TestItems = "1c621080-faea-4a02-84b6-bbd5e436b8fe"
 
 [compat]
+Aqua = "0.8"
+ExplicitImports = "1"
+Random = "1"
+Test = "1"
 Intervals = "1"
+JET = "0.9, 0.10, 0.11, 0.12, 0.13"
 Lazy = "0.15"
 TestItemRunner = "1"
 TestItems = "1"
-julia = "1.10"
+julia = "1.12"
 
 [extras]
 Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"

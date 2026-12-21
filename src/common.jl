@@ -41,7 +41,8 @@ Return the number of *folds*. An infinite folded pattern returns `0`.
 folds(pf) = pf.folds
 
 # Forwards isempty, ndims
-@forward PatternFold.pattern Base.isempty, Base.ndims
+@forward PatternFold.pattern Base.isempty
+Base.ndims(::PatternFold) = 1
 
 """
     pattern_length(pf<:PatternFold)
@@ -112,14 +113,30 @@ function Base.print_array(io::IO, X::AbstractVectorFold)
     print(io, "\tPattern: $(pattern(X))\n\tGap: $(gap(X))\n\tFolds: $(folds(X))")
 end
 
-function Base.getindex(vf::AbstractVectorFold, key)
-    d, r = divrem(key + 1, pattern_length(vf))
-    return (d - 1) * gap(vf) + pattern(vf, r + 1)
+@inline function Base.getindex(vf::AbstractVectorFold, key::Int)
+    @boundscheck checkbounds(vf, key)
+    d, r = divrem(key - 1, pattern_length(vf))
+    return d * gap(vf) + pattern(vf, r + 1)
 end
-Base.getindex(vf::AbstractVectorFold, key...) = map(k -> getindex(vf, k), key)
+Base.getindex(vf::AbstractVectorFold, key::Integer) = vf[Int(key)]
+Base.getindex(vf::AbstractVectorFold, i::Integer, j::Integer, rest::Integer...) =
+    map(k -> getindex(vf, k), (i, j, rest...))
 
 """
-    Base.rand(::Vector{AbstractVectorFold})
-    Extend the `Base.rand` function to `Vector{AbstractVectorFold}`.
+    rand([rng], v::Set{<:AbstractVectorFold})
+
+Sample uniformly over all positions in all folded vectors, including repeated
+values, without materializing the expanded vectors.
 """
-Base.rand(v::Set{<:AbstractVectorFold}) = rand(collect(Iterators.flatten(v)))
+Base.rand(v::Set{<:AbstractVectorFold}) = rand(default_rng(), v)
+
+function Base.rand(rng::AbstractRNG, v::Set{<:AbstractVectorFold})
+    total = sum(length, v; init = 0)
+    total > 0 || throw(ArgumentError("cannot sample empty folded vectors"))
+    index = rand(rng, 1:total)
+    for f in v
+        index <= length(f) && return f[index]
+        index -= length(f)
+    end
+    error("fold lengths changed during sampling")
+end

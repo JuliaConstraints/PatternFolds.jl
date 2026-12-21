@@ -23,7 +23,7 @@ Construct the unfolded version of `vf` (with the same type as `pattern(vf)`) bas
 function unfold(vf::IVectorFold; from = 1, to = folds(vf))
     pl = pattern_length(vf)
     ul = (to - from + 1) * pl
-    v = typeof(pattern(vf))(undef, ul)
+    v = similar(pattern(vf), ul)
 
     count = 0
     for fold in from:to
@@ -39,7 +39,7 @@ end
     iterate(iter)
 Extends `iterate` methods from `Base` to allow forward and reverse iteration on both `VectorFold` and `MVectorFold`.
 """
-Base.iterate(iter::IVectorFold) = (pattern(iter, 1), 1) # Base case iterate method
+Base.iterate(iter::IVectorFold) = iszero(length(iter)) ? nothing : (pattern(iter, 1), 1)
 
 # "Induction" iterate method
 function Base.iterate(iter::IVectorFold, state::Int)
@@ -73,13 +73,17 @@ function Base.iterate(r_iter::Base.Iterators.Reverse{IVectorFold{T, V}},
 end
 
 # Folding a vector to give a suitable VectorFold
-check_pattern(v, w, gap) = all(i -> i == gap, w - v)
+function check_pattern(v, w, gap)
+    for k in eachindex(v, w)
+        w[k] - v[k] == gap || return false
+    end
+    return true
+end
 
 function check_pattern(v, i, gap, fold)
-    for j in 1:(fold - 1)
-        v_start, v_end = (j - 1) * i + 1, j * i
-        w_start, w_end = j * i + 1, (j + 1) * i
-        !check_pattern(v[v_start:v_end], v[w_start:w_end], gap) && return false
+    # Compare corresponding elements in adjacent blocks without copying slices.
+    for k in 1:((fold - 1) * i)
+        v[k + i] - v[k] == gap || return false
     end
     return true
 end
