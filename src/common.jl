@@ -119,8 +119,9 @@ end
     return d * gap(vf) + pattern(vf, r + 1)
 end
 Base.getindex(vf::AbstractVectorFold, key::Integer) = vf[Int(key)]
-Base.getindex(vf::AbstractVectorFold, i::Integer, j::Integer, rest::Integer...) =
+function Base.getindex(vf::AbstractVectorFold, i::Integer, j::Integer, rest::Integer...)
     map(k -> getindex(vf, k), (i, j, rest...))
+end
 
 """
     rand([rng], v::Set{<:AbstractVectorFold})

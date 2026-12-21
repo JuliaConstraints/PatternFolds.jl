@@ -19,8 +19,7 @@ function pattern(mvf::VectorFold)
     return mvf.pattern .- distortion
 end
 
-@inline pattern(mvf::VectorFold, index) =
-    mvf.pattern[index] - gap(mvf) * (mvf.current - 1)
+@inline pattern(mvf::VectorFold, index) = mvf.pattern[index] - gap(mvf) * (mvf.current - 1)
 
 """
     set_fold!(mvf::VectorFold, new_fold = mvf.current + 1)
@@ -59,11 +58,11 @@ function unfold(mvf::VectorFold; from = 1, to = folds(mvf))
     pl = pattern_length(mvf)
     ul = (to - from + 1) * pl
     v = similar(mvf.pattern, ul)
-offset = (from - 1) * pl
-for i in eachindex(v)
-    v[i] = mvf[offset + i]
-end
-return v
+    offset = (from - 1) * pl
+    for i in eachindex(v)
+        v[i] = mvf[offset + i]
+    end
+    return v
 end
 
 make_vector_fold(pattern, gap, fold, ::Val{:mutable}) = VectorFold(pattern, gap, fold)
