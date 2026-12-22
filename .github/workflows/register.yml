@@ -1,0 +1,50 @@
+name: Register Package
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Tagged version from Project.toml (for example 1.0.0)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: register-package
+  cancel-in-progress: false
+
+jobs:
+  register:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify the release and request registration
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          repo="repos/$GITHUB_REPOSITORY"
+          gh api "$repo/git/ref/tags/v$VERSION" --silent
+          tag=$(gh api "$repo/commits/v$VERSION" --jq .sha)
+          project=$(gh api "$repo/contents/Project.toml?ref=$tag" --jq .content | base64 -d)
+          actual=$(ruby -e 'puts STDIN.read[/^version\s*=\s*"([^"]+)"/, 1]' <<< "$project")
+          [[ "$actual" == "$VERSION" ]]
+          tree=$(gh api "$repo/commits/$tag" --jq .commit.tree.sha)
+          main=$(gh api "$repo/commits/main" --jq .commit.tree.sha)
+          [[ "$(gh api "$repo/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
+          if [[ "$tree" != "$main" ]]; then
+            echo "::error::The tag and main have different contents."
+            exit 1
+          fi
+          comments=$(for sha in "$tag" "$GITHUB_SHA"; do
+            gh api --paginate "$repo/commits/$sha/comments" --jq '.[].body' || exit 1
+          done)
+          if grep -qi '^@JuliaRegistrator register' <<< "$comments"; then
+            echo "Registration already requested for $VERSION."
+            exit 0
+          fi
+          gh api "$repo/commits/$GITHUB_SHA/comments" -f body='@JuliaRegistrator register' --jq .html_url
