@@ -4,12 +4,15 @@ using Documenter
 DocMeta.setdocmeta!(PatternFolds, :DocTestSetup, :(using PatternFolds); recursive = true)
 
 makedocs(;
+    root = @__DIR__,
+    remotes = nothing,
     modules = [PatternFolds],
     authors = "Jean-Francois Baffier",
     sitename = "PatternFolds.jl",
     format = Documenter.HTML(;
+        repolink = nothing, edit_link = nothing,
         prettyurls = get(ENV, "CI", "false") == "true",
-        canonical = "https://Humans-of-Julia.github.io/PatternFolds.jl",
+        canonical = "https://juliaconstraints.github.io/PatternFolds.jl",
         assets = String[]
     ),
     pages = [
@@ -18,6 +21,6 @@ makedocs(;
 )
 
 deploydocs(;
-    repo = "github.com/Humans-of-Julia/PatternFolds.jl",
+    repo = "github.com/JuliaConstraints/PatternFolds.jl",
     devbranch = "main"
 )

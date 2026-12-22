@@ -1,7 +1,7 @@
 """
     VectorFold{T,V <: AbstractVector{T}}
-A mutable structure for folded vector that extends the methods of AbstractVector. Compared to `IVectorFold`, this tructure is about 20% faster using iterators.
-Note that this structure keep an active pointer to the `current` *unfolded* pattern. However, its external behavior is similar to `IVectorFold`.
+A folded vector with a mutable position. Scalar indexing and iteration read
+the pattern directly without changing its position.
 """
 mutable struct VectorFold{T, V <: AbstractVector{T}} <: AbstractVectorFold{T}
     pattern::V
@@ -19,7 +19,7 @@ function pattern(mvf::VectorFold)
     return mvf.pattern .- distortion
 end
 
-pattern(mvf::VectorFold, index) = pattern(mvf)[index]
+@inline pattern(mvf::VectorFold, index) = mvf.pattern[index] - gap(mvf) * (mvf.current - 1)
 
 """
     set_fold!(mvf::VectorFold, new_fold = mvf.current + 1)
@@ -33,43 +33,16 @@ function set_fold!(mvf, new_fold = mvf.current + 1)
     end
 end
 
-# Base case iterate method
-function Base.iterate(iter::VectorFold)
-    reset_pattern!(iter)
-    return pattern(iter, 1), 1
+# The iteration state belongs to the traversal, so nested loops are independent.
+@inline function Base.iterate(iter::VectorFold, state::Int = 0)
+    state >= length(iter) && return nothing
+    return iter[state + 1], state + 1
 end
 
-# "Induction" iterate method
-function Base.iterate(iter::VectorFold, state::Int)
-    state ≥ length(iter) && return nothing
-
-    next_state = state + 1
-    pl = pattern_length(iter)
-
-    pattern_counter = mod1(next_state, pl)
-    elem = iter.pattern[pattern_counter]
-    pattern_counter == pl && set_fold!(iter)
-
-    return elem, next_state
-end
-
-# Reverse iterate method
-function Base.iterate(
-        r_iter::Base.Iterators.Reverse{VectorFold{T, V}}, state::Int = length(r_iter.itr)
-) where {T, V}
+@inline function Base.iterate(
+        rev::Base.Iterators.Reverse{<:VectorFold}, state::Int = length(rev.itr))
     state < 1 && return nothing
-
-    iter = r_iter.itr
-    state == length(iter) && set_fold!(iter, iter.folds)
-
-    next_state = state - 1
-    pl = pattern_length(iter)
-
-    pattern_counter = mod(next_state, pl) + 1
-    elem = iter.pattern[pattern_counter]
-    pattern_counter == 1 && set_fold!(iter, iter.current - 1)
-
-    return elem, next_state
+    return rev.itr[state], state - 1
 end
 
 # Specific dispatch for MVectorFold
@@ -84,15 +57,10 @@ Base.rand(mvf::VectorFold, n::Int) = map(_ -> rand(mvf), 1:n)
 function unfold(mvf::VectorFold; from = 1, to = folds(mvf))
     pl = pattern_length(mvf)
     ul = (to - from + 1) * pl
-    v = typeof(mvf.pattern)(undef, ul)
-
-    count = 0
-    for fold in from:to
-        set_fold!(mvf, fold)
-        for i in 1:pl
-            v[count * pl + i] = mvf.pattern[i]
-        end
-        count += 1
+    v = similar(mvf.pattern, ul)
+    offset = (from - 1) * pl
+    for i in eachindex(v)
+        v[i] = mvf[offset + i]
     end
     return v
 end
@@ -152,4 +120,73 @@ make_vector_fold(pattern, gap, fold, ::Val{:mutable}) = VectorFold(pattern, gap,
 
     @test unfold(v33) == w3
     collect(Iterators.reverse(v33))
+end
+
+@testitem "Fold traversal and pattern checks" tags=[:vectors] begin
+    function indexed(f)
+        total = 0
+        for i in eachindex(f)
+            total += f[i]
+        end
+        return total
+    end
+    function scan(f)
+        total = 0
+        for x in f
+            total += x
+        end
+        return total
+    end
+    check(v) = check_pattern(v, 3, 7, 1024)
+    for F in (VectorFold, IVectorFold)
+        for p in (Int[], [1], [1, 3], [1, 3, 4], [1, 3, 4, 8]), g in (-2, 0, 7)
+            f = F(copy(p), g, 4)
+            expected = [x + g * i for i in 0:3 for x in p]
+            @test collect(f) == expected
+            @test collect(Iterators.reverse(f)) == reverse(expected)
+            @test [f[i] for i in eachindex(f)] == expected
+            @test_throws BoundsError f[0]
+            @test_throws BoundsError f[length(f) + 1]
+            @test [(x, y) for x in f for y in f] ==
+                  [(x, y) for x in expected for y in expected]
+            @test pattern(f) == p
+        end
+        f = F([1, 3, 4], 7, 1024)
+        values = unfold(f)
+        @test @inferred(indexed(f)) == sum(values)
+        @test @inferred(scan(f)) == sum(values)
+        @test @inferred(check(values))
+        @test (@allocated indexed(f)) == 0
+        @test (@allocated scan(f)) == 0
+        @test (@allocated check(values)) == 0
+        values[end] -= 1
+        @test !check(values)
+    end
+    @test check_pattern([1, 2], [4, 5], 3)
+    @test !check_pattern([1, 2], [4, 4], 3)
+    @test_throws DimensionMismatch check_pattern([1], [4, 5], 3)
+end
+
+@testitem "Unfold ownership and set sampling" tags=[:vectors] begin
+    using Random: Xoshiro
+    for F in (VectorFold, IVectorFold)
+        storage = [1, 3, 5]
+        f = F(view(storage, 1:2), 5, 3)
+        dest = unfold(f; from = 2, to = 3)
+        @test dest == [6, 8, 11, 13]
+        dest[1] = -1
+        @test storage == [1, 3, 5]
+        @test unfold(f) == collect(f) == [1, 3, 6, 8, 11, 13]
+        @test storage == [1, 3, 5]
+    end
+    rng = Xoshiro(36)
+    pool = Set([VectorFold([1], 0, 1), VectorFold([2], 0, 3)])
+    @test_throws ArgumentError rand(rng, empty(pool))
+    @test_throws ArgumentError rand(rng, Set([VectorFold(Int[], 1, 1)]))
+    draws = [rand(rng, pool) for _ in 1:4000]
+    @test all(x -> x in (1, 2), draws)
+    @test 2800 < count(==(2), draws) < 3200
+    sample(r, s) = sum(_ -> rand(r, s), 1:1000)
+    @test @inferred(sample(rng, pool)) > 0
+    @test (@allocated sample(rng, pool)) == 0
 end

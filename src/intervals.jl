@@ -1,27 +1,3 @@
-# _maxfloat(::Type{T}) where {T<:AbstractFloat} = prevfloat(typemax(T))
-# _minfloat(::Type{T}) where {T<:AbstractFloat} = nextfloat(typemin(T))
-
-Base.ndims(::Interval) = 1
-
-function Base.rand(i::Interval{T, L, R}) where {T, L, R}
-    # α = max(_minfloat(T), first(i))
-    # β = min(_maxfloat(T), last(i))
-    μ = maxintfloat(T, Int)
-    α = max(-μ, first(i))
-    β = min(μ, last(i))
-    δ = β - α
-    # if δ === Inf
-    if δ > μ
-        return rand(rand() < 0.5 ? Interval{T, Closed, Closed}(α, zero(T)) :
-                    Interval{T, Closed, Closed}(zero(T), β))
-    else
-        # r = α + exp10(log10(δ) * rand())
-        r = α + δ * rand()
-        r ∉ i && return rand(i)
-        return r
-    end
-end
-
 # TODO - Optimise the type of Intervals.Bound (currently abstract super type)
 mutable struct IntervalsFold{T <: AbstractFloat, L <: Intervals.Bound, R <: Intervals.Bound}
     pattern::Interval{T, L, R}
@@ -105,27 +81,6 @@ is_points(isf) = is_point(pattern(isf))
 
 pattern_length(isf::IntervalsFold) = span(pattern(isf))
 
-function Base.rand(isf::IntervalsFold)
-    i = rand(1:folds(isf)) - 1
-    p = pattern(isf)
-    return rand(p) + i * gap(isf)
-end
-
-"""
-	Base.rand(::Vector{IntervalsFold})
-
-Extend the `Base.rand` function to `Vector{IntervalsFold}`.
-"""
-function Base.rand(v::V) where {V <: Set{<:IntervalsFold}}
-    λ = map(size, collect(v))
-    Λ = sum(λ)
-    σ = [sum(λ[1:i]) / Λ for i in 1:length(v)]
-    r = rand()
-    for z in zip(σ, v)
-        r < z[1] && return rand(z[2])
-    end
-end
-
 @testitem "IntervalsFold" tags=[:intervals] default_imports=false begin
     using Intervals
     using Test
@@ -163,4 +118,82 @@ end
         @test collect(Iterators.reverse(isf)) == reverse(collect(isf)) == results[:reverse]
     end
     @test isempty(IntervalsFold(Interval{Open, Closed}(1.0, 1.0), 1.0, 1))
+end
+
+# Keep the sampling rule local to PatternFolds. Moving open endpoints inward
+# avoids rejection loops for empty intervals or adjacent floating-point values.
+function _sample_interval(rng::AbstractRNG, i::Interval{T, L, R}) where {T, L, R}
+    lo, hi = first(i), last(i)
+    lo = L === Open ? nextfloat(lo) : lo
+    hi = R === Open ? prevfloat(hi) : hi
+    lo <= hi || throw(ArgumentError("interval contains no representable value"))
+    lo == hi && return lo
+    if !isfinite(lo) || !isfinite(hi)
+        limit = maxintfloat(T, Int)
+        lo, hi = max(-limit, lo), min(limit, hi)
+        lo <= hi || throw(ArgumentError("interval lies outside the sampling range"))
+    end
+    u = rand(rng, T)
+    return clamp((one(T) - u) * lo + u * hi, lo, hi)
+end
+
+Base.rand(f::IntervalsFold) = rand(default_rng(), f)
+
+function Base.rand(rng::AbstractRNG, f::IntervalsFold)
+    folds(f) > 0 || throw(ArgumentError("cannot sample an empty fold"))
+    index = rand(rng, 1:folds(f))
+    return _sample_interval(rng, pattern(f) + (index - 1) * gap(f))
+end
+
+"""
+    rand([rng], v::Set{<:IntervalsFold})
+
+Choose a fold with probability proportional to its total span and sample
+one of its intervals uniformly. If every interval is a point, weight by
+the number of nonempty point occurrences. Overlaps count multiple times.
+"""
+Base.rand(v::Set{<:IntervalsFold}) = rand(default_rng(), v)
+
+function Base.rand(rng::AbstractRNG, v::Set{<:IntervalsFold})
+    isempty(v) && throw(ArgumentError("cannot sample an empty set"))
+    total = sum(size, v)
+    isfinite(total) || throw(ArgumentError("sampling requires a finite total span"))
+    points = iszero(total)
+    weight(f) = points ? (isempty(f) ? 0 : folds(f)) : size(f)
+    mass = points ? sum(weight, v) : total
+    mass > 0 || throw(ArgumentError("cannot sample empty intervals"))
+    target = rand(rng) * mass
+    last_positive = nothing
+    for f in v
+        w = weight(f)
+        w > 0 || continue
+        target < w && return rand(rng, f)
+        target -= w
+        last_positive = f
+    end
+    # Floating-point subtraction can leave a tiny nonnegative remainder.
+    return rand(rng, last_positive)
+end
+
+@testitem "Sampling sets of folded intervals" tags=[:intervals] begin
+    using Random: Xoshiro
+    using Intervals: Interval, Open, Closed
+    rng = Xoshiro(91)
+    a = IntervalsFold(Interval{Open, Closed}(0.0, 1.0), 2.0, 2)
+    b = IntervalsFold(Interval{Open, Closed}(10.0, 16.0), 8.0, 1)
+    pool = Set([a, b])
+    draws = [rand(rng, pool) for _ in 1:4000]
+    @test all(x -> x in a || x in b, draws)
+    @test 2800 < count(>=(10), draws) < 3200
+    @test_throws ArgumentError rand(rng, empty(pool))
+    empty_fold = IntervalsFold(Interval{Open, Closed}(1.0, 1.0), 1.0, 1)
+    @test_throws ArgumentError rand(rng, empty_fold)
+    @test_throws ArgumentError rand(rng, Set([empty_fold]))
+    point = IntervalsFold(Interval{Closed, Closed}(3.0, 3.0), 2.0, 2)
+    @test all(_ -> rand(rng, Set([point])) in (3.0, 5.0), 1:100)
+    adjacent = IntervalsFold(Interval{Open, Open}(1.0, nextfloat(1.0)), 1.0, 1)
+    @test_throws ArgumentError rand(rng, adjacent)
+    sample(r, s) = sum(_ -> rand(r, s), 1:1000)
+    @test @inferred(sample(rng, pool)) > 0
+    @test (@allocated sample(rng, pool)) == 0
 end

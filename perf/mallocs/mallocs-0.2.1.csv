@@ -1,4 +1,4 @@
-bytes,ratio (%),filename: [C:\Users\jeanf\.julia\dev\PatternFolds\src\,linenumber
+bytes,ratio (%),filename: [./src\,linenumber
 80240,83.22,vector.jl,19
 16128,16.73,vector.jl,85
 48,0.05,common.jl,100
