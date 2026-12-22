@@ -3,6 +3,7 @@ module PatternFolds
 # Import
 import Intervals: Intervals, Interval, span, Open, Closed
 import Lazy: @forward
+import Random: AbstractRNG, default_rng
 import TestItems: @testitem
 
 # exports

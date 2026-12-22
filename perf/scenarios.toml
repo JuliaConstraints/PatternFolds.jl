@@ -1,0 +1,92 @@
+schema_version = "perfchecker-scenario-catalog/1"
+root = "."
+
+[[scenarios]]
+id = "vector-scan-mutable"
+source = "vector_cases.jl"
+factory = "VectorCases.make_case"
+requirements = ["PatternFolds"]
+repeatable = true
+collectors = ["benchmark", "chairmark", "profile_alloc"]
+[scenarios.parameters]
+operation = "scan_mutable"
+
+[[scenarios]]
+id = "vector-scan-immutable"
+source = "vector_cases.jl"
+factory = "VectorCases.make_case"
+requirements = ["PatternFolds"]
+repeatable = true
+collectors = ["benchmark", "chairmark", "profile_alloc"]
+[scenarios.parameters]
+operation = "scan_immutable"
+
+[[scenarios]]
+id = "vector-index-mutable"
+source = "vector_cases.jl"
+factory = "VectorCases.make_case"
+requirements = ["PatternFolds"]
+repeatable = true
+collectors = ["benchmark", "chairmark", "profile_alloc"]
+[scenarios.parameters]
+operation = "index_mutable"
+
+[[scenarios]]
+id = "vector-index-immutable"
+source = "vector_cases.jl"
+factory = "VectorCases.make_case"
+requirements = ["PatternFolds"]
+repeatable = true
+collectors = ["benchmark", "chairmark", "profile_alloc"]
+[scenarios.parameters]
+operation = "index_immutable"
+
+[[scenarios]]
+id = "vector-check-blocks"
+source = "vector_cases.jl"
+factory = "VectorCases.make_case"
+requirements = ["PatternFolds"]
+repeatable = true
+collectors = ["benchmark", "chairmark", "profile_alloc"]
+[scenarios.parameters]
+operation = "check_blocks"
+
+[[scenarios]]
+id = "vector-detect"
+source = "vector_cases.jl"
+factory = "VectorCases.make_case"
+requirements = ["PatternFolds"]
+repeatable = true
+collectors = ["benchmark", "chairmark", "profile_alloc"]
+[scenarios.parameters]
+operation = "detect"
+
+[[scenarios]]
+id = "sampling-vectors"
+source = "sampling_cases.jl"
+factory = "SamplingCases.make_case"
+requirements = ["PatternFolds", "Intervals"]
+repeatable = true
+collectors = ["benchmark", "chairmark", "profile_alloc"]
+[scenarios.parameters]
+operation = "vectors"
+
+[[scenarios]]
+id = "sampling-intervals"
+source = "sampling_cases.jl"
+factory = "SamplingCases.make_case"
+requirements = ["PatternFolds", "Intervals"]
+repeatable = true
+collectors = ["benchmark", "chairmark", "profile_alloc"]
+[scenarios.parameters]
+operation = "intervals"
+
+[[scenarios]]
+id = "sampling-scan"
+source = "sampling_cases.jl"
+factory = "SamplingCases.make_case"
+requirements = ["PatternFolds", "Intervals"]
+repeatable = true
+collectors = ["benchmark", "chairmark", "profile_alloc"]
+[scenarios.parameters]
+operation = "scan"
